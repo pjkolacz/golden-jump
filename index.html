@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Golden Jump - Doodle Jump with a Golden Retriever!</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+        }
+
+        #score {
+            float: left;
+        }
+
+        #highScore {
+            float: right;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 30px 50px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+        }
+
+        #gameOver h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+        }
+
+        #gameOver p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        #gameOver button {
+            font-size: 20px;
+            padding: 15px 40px;
+            background: #FFD700;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            color: #333;
+            transition: transform 0.2s;
+        }
+
+        #gameOver button:hover {
+            transform: scale(1.1);
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 16px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+        <div id="ui">
+            <div id="score">Score: 0</div>
+            <div id="highScore">Best: 0</div>
+        </div>
+        <div id="gameOver">
+            <h1>Game Over!</h1>
+            <p id="finalScore">Score: 0</p>
+            <button onclick="restartGame()">Play Again</button>
+        </div>
+        <div id="instructions">
+            Use Arrow Keys or A/D to move<br>
+            Touch/Click sides to move on mobile
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
+        const gameOverElement = document.getElementById('gameOver');
+        const finalScoreElement = document.getElementById('finalScore');
+        const instructionsElement = document.getElementById('instructions');
+
+        // Game constants
+        const GRAVITY = 0.4;
+        const JUMP_STRENGTH = -12;
+        const MOVE_SPEED = 5;
+        const PLATFORM_WIDTH = 70;
+        const PLATFORM_HEIGHT = 15;
+        const PLAYER_WIDTH = 40;
+        const PLAYER_HEIGHT = 40;
+
+        // Game state
+        let player = {
+            x: canvas.width / 2 - PLAYER_WIDTH / 2,
+            y: canvas.height - 150,
+            width: PLAYER_WIDTH,
+            height: PLAYER_HEIGHT,
+            velocityX: 0,
+            velocityY: 0,
+            jumping: false
+        };
+
+        let platforms = [];
+        let score = 0;
+        let highScore = localStorage.getItem('highScore') || 0;
+        let gameRunning = true;
+        let keys = {};
+        let scrollOffset = 0;
+
+        // Initialize high score display
+        highScoreElement.textContent = `Best: ${highScore}`;
+
+        // Create initial platforms
+        function initPlatforms() {
+            platforms = [];
+            // Starting platform
+            platforms.push({
+                x: canvas.width / 2 - PLATFORM_WIDTH / 2,
+                y: canvas.height - 100,
+                width: PLATFORM_WIDTH,
+                height: PLATFORM_HEIGHT
+            });
+
+            // Generate initial platforms
+            for (let i = 0; i < 10; i++) {
+                platforms.push(createPlatform(i * 80 + 50));
+            }
+        }
+
+        // Create a random platform
+        function createPlatform(y) {
+            return {
+                x: Math.random() * (canvas.width - PLATFORM_WIDTH),
+                y: y,
+                width: PLATFORM_WIDTH,
+                height: PLATFORM_HEIGHT
+            };
+        }
+
+        // Draw the golden retriever
+        function drawPlayer() {
+            ctx.save();
+
+            // Draw body (golden/tan color)
+            ctx.fillStyle = '#DAA520';
+            ctx.beginPath();
+            ctx.ellipse(player.x + player.width / 2, player.y + player.height / 2 + 5,
+                       player.width / 2.5, player.height / 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw head
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2, player.y + player.height / 3,
+                   player.width / 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw ears (floppy)
+            ctx.fillStyle = '#C8941F';
+            // Left ear
+            ctx.beginPath();
+            ctx.ellipse(player.x + player.width / 4, player.y + player.height / 3,
+                       8, 15, -0.3, 0, Math.PI * 2);
+            ctx.fill();
+            // Right ear
+            ctx.beginPath();
+            ctx.ellipse(player.x + player.width * 3 / 4, player.y + player.height / 3,
+                       8, 15, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw eyes
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2 - 6, player.y + player.height / 3 - 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2 + 6, player.y + player.height / 3 - 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw nose
+            ctx.fillStyle = '#654321';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2, player.y + player.height / 3 + 5, 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw tail (wagging!)
+            const tailWag = Math.sin(Date.now() / 100) * 5;
+            ctx.strokeStyle = '#DAA520';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(player.x + player.width / 2 + 10, player.y + player.height / 2 + 8);
+            ctx.quadraticCurveTo(
+                player.x + player.width / 2 + 20 + tailWag,
+                player.y + player.height / 2 + 5,
+                player.x + player.width / 2 + 25 + tailWag,
+                player.y + player.height / 2 - 5
+            );
+            ctx.stroke();
+
+            // Draw legs (simple)
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(player.x + player.width / 3, player.y + player.height - 5);
+            ctx.lineTo(player.x + player.width / 3, player.y + player.height + 5);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(player.x + player.width * 2 / 3, player.y + player.height - 5);
+            ctx.lineTo(player.x + player.width * 2 / 3, player.y + player.height + 5);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // Draw platforms
+        function drawPlatform(platform) {
+            ctx.fillStyle = '#228B22';
+            ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+
+            // Add grass texture
+            ctx.fillStyle = '#32CD32';
+            for (let i = 0; i < platform.width; i += 5) {
+                ctx.fillRect(platform.x + i, platform.y, 2, 3);
+            }
+        }
+
+        // Check collision between player and platform
+        function checkCollision(platform) {
+            return player.velocityY > 0 && // Only when falling
+                   player.y + player.height >= platform.y &&
+                   player.y + player.height <= platform.y + platform.height + 10 &&
+                   player.x + player.width > platform.x &&
+                   player.x < platform.x + platform.width;
+        }
+
+        // Update game state
+        function update() {
+            if (!gameRunning) return;
+
+            // Apply gravity
+            player.velocityY += GRAVITY;
+
+            // Apply horizontal movement
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                player.velocityX = -MOVE_SPEED;
+            } else if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                player.velocityX = MOVE_SPEED;
+            } else {
+                player.velocityX = 0;
+            }
+
+            // Update player position
+            player.x += player.velocityX;
+            player.y += player.velocityY;
+
+            // Wrap around screen horizontally
+            if (player.x + player.width < 0) {
+                player.x = canvas.width;
+            } else if (player.x > canvas.width) {
+                player.x = -player.width;
+            }
+
+            // Check platform collisions
+            platforms.forEach(platform => {
+                if (checkCollision(platform)) {
+                    player.velocityY = JUMP_STRENGTH;
+                    player.jumping = true;
+                }
+            });
+
+            // Scroll the world when player is in upper half
+            if (player.y < canvas.height / 2) {
+                const scrollAmount = canvas.height / 2 - player.y;
+                player.y = canvas.height / 2;
+                scrollOffset += scrollAmount;
+
+                // Move platforms down
+                platforms.forEach(platform => {
+                    platform.y += scrollAmount;
+                });
+
+                // Update score
+                score = Math.max(score, Math.floor(scrollOffset / 10));
+                scoreElement.textContent = `Score: ${score}`;
+            }
+
+            // Remove platforms that are off screen and add new ones
+            platforms = platforms.filter(platform => platform.y < canvas.height + 50);
+            while (platforms.length < 15) {
+                const lastPlatform = platforms[0];
+                const newY = lastPlatform.y - 60 - Math.random() * 40;
+                platforms.unshift(createPlatform(newY));
+            }
+
+            // Game over if player falls off screen
+            if (player.y > canvas.height) {
+                endGame();
+            }
+        }
+
+        // Draw everything
+        function draw() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(1, '#E0F6FF');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw platforms
+            platforms.forEach(drawPlatform);
+
+            // Draw player
+            drawPlayer();
+        }
+
+        // Game loop
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // End game
+        function endGame() {
+            gameRunning = false;
+            instructionsElement.style.display = 'none';
+            gameOverElement.style.display = 'block';
+            finalScoreElement.textContent = `Score: ${score}`;
+
+            // Update high score
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('highScore', highScore);
+                highScoreElement.textContent = `Best: ${highScore}`;
+            }
+        }
+
+        // Restart game
+        function restartGame() {
+            player.x = canvas.width / 2 - PLAYER_WIDTH / 2;
+            player.y = canvas.height - 150;
+            player.velocityX = 0;
+            player.velocityY = 0;
+            score = 0;
+            scrollOffset = 0;
+            scoreElement.textContent = 'Score: 0';
+            gameRunning = true;
+            initPlatforms();
+            gameOverElement.style.display = 'none';
+            instructionsElement.style.display = 'block';
+        }
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Touch/mouse controls for mobile
+        let touchStartX = 0;
+        canvas.addEventListener('touchstart', (e) => {
+            touchStartX = e.touches[0].clientX;
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touchX = e.touches[0].clientX;
+            if (touchX < touchStartX - 10) {
+                keys['ArrowLeft'] = true;
+                keys['ArrowRight'] = false;
+            } else if (touchX > touchStartX + 10) {
+                keys['ArrowRight'] = true;
+                keys['ArrowLeft'] = false;
+            }
+            touchStartX = touchX;
+        });
+
+        canvas.addEventListener('touchend', () => {
+            keys['ArrowLeft'] = false;
+            keys['ArrowRight'] = false;
+        });
+
+        // Mouse controls
+        canvas.addEventListener('mousedown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            if (mouseX < canvas.width / 2) {
+                keys['ArrowLeft'] = true;
+            } else {
+                keys['ArrowRight'] = true;
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            keys['ArrowLeft'] = false;
+            keys['ArrowRight'] = false;
+        });
+
+        // Initialize and start game
+        initPlatforms();
+        gameLoop();
+    </script>
+</body>
+</html>
